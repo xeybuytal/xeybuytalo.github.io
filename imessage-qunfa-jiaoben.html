@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iMessage 群发脚本怎么写 | AppleScript 到虚拟机集群的四种实现方式 - @im6622</title>
+<meta name="description" content="iMessage 群发脚本的四种实现方式对比：AppleScript 本机脚本、多机脚本调度、协议脚本、虚拟机集群。附可直接改用的 AppleScript 代码、常见报错原因，以及脚本跑到几百条就掉号该怎么处置。">
+<meta name="keywords" content="imessage群发脚本,iMessage群发代码,Applescript群发,苹果群发脚本,iMessage自动化脚本">
+<link rel="canonical" href="https://xeybuytal.github.io/xeybuytalo.github.io/imessage-qunfa-jiaoben.html">
+<style>
+  :root{--bg:#0b1020;--fg:#e8edf7;--sub:#9fb0cc;--acc:#4da3ff;--line:#1e2a44}
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,#080d1a,#0b1020 40%,#080d1a);color:var(--fg);
+       font:16px/1.75 -apple-system,"Microsoft YaHei","PingFang SC",sans-serif}
+  .wrap{max-width:860px;margin:0 auto;padding:56px 22px 72px}
+  h1{font-size:29px;line-height:1.35;margin:0 0 16px}
+  h1 span{color:var(--acc)}
+  h2{font-size:21px;margin:44px 0 12px;padding-left:12px;border-left:3px solid var(--acc)}
+  h3{font-size:17px;margin:22px 0 6px}
+  p{color:var(--sub);margin:10px 0}
+  .lead{font-size:17px;color:#c7d4ea}
+  .cta{display:inline-block;margin:22px 10px 0 0;padding:12px 22px;border-radius:10px;
+       background:linear-gradient(135deg,#2f7cff,#5b4bff);color:#fff;text-decoration:none;font-weight:600}
+  .cta.alt{background:transparent;border:1px solid var(--line);color:var(--fg)}
+  ul,ol{color:var(--sub);padding-left:22px}
+  li{margin:6px 0}
+  .box{border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:18px 0;background:#0d1428}
+  pre{background:#060a14;border:1px solid var(--line);border-radius:12px;padding:16px;overflow-x:auto;
+      font:13px/1.6 "SF Mono",Consolas,Monaco,monospace;color:#b9c8e2}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;color:var(--sub)}
+  th{background:#101a33;color:#c7d4ea}
+  footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:#6d7e9c;font-size:13px}
+  a{color:var(--acc)}
+  nav.crumb{font-size:13px;color:#6d7e9c;margin-bottom:22px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <nav class="crumb"><a href="/">首页</a> / iMessage 群发脚本</nav>
+
+  <h1><span>iMessage 群发脚本</span>怎么写：从一段 AppleScript 到能扛量的集群</h1>
+
+  <p class="lead">搜「iMessage 群发脚本」的人，多数在找一个能直接跑的代码。代码本身不长，难的是它跑到几百条就撞墙。这篇把四种实现方式、各自的天花板，以及撞墙之后怎么改，一次说清。</p>
+
+  <a class="cta" href="https://t.me/im6622" rel="nofollow">联系官方对接</a>
+  <a class="cta alt" href="https://t.me/iMessage_qunfaxt" rel="nofollow">看实操演示</a>
+
+  <h2>先给结论</h2>
+  <p>脚本的核心只有三件事：读号码、控制「信息」应用发出去、记录结果。真正决定成败的不是这三件事，而是脚本外面那层东西——一台机器上挂着几个 Apple ID、出口 IP 稳不稳、发送节奏像不像人。</p>
+  <p>所以选实现方式时，先看你要的量级，不是先看代码好不好写。</p>
+
+  <table>
+    <tr><th>实现方式</th><th>适合量级</th><th>主要瓶颈</th><th>上手难度</th></tr>
+    <tr><td>AppleScript 本机脚本</td><td>日几百条</td><td>单机 GUI 阻塞、单 Apple ID</td><td>低</td></tr>
+    <tr><td>多机脚本调度</td><td>日几千条</td><td>机器采购、供电与稳定性</td><td>中</td></tr>
+    <tr><td>协议脚本</td><td>日万条以上</td><td>协议维护、风控对抗</td><td>高</td></tr>
+    <tr><td>虚拟机集群 + 调度</td><td>日万条以上</td><td>环境隔离与 IP 规划</td><td>中高</td></tr>
+  </table>
+
+  <h2>方式一：AppleScript 本机脚本</h2>
+  <p>macOS 自带「信息」应用提供了 AppleScript 接口，这是最短路径，不需要任何第三方工具。基本结构是读文本文件里的号码，逐个设置收件人并发送：</p>
+
+  <pre>tell application "Messages"
+  set targetService to 1st account whose service type = iMessage
+  set targetBuddy to participant "8613800000000" of targetService
+  send "示例内容" to targetBuddy
+end tell</pre>
+
+  <p>套上循环和日志就能用：把号码放进一个 txt，逐行读取，每发送一条写一行日志，失败的号码单独存一份。几个必须加的细节：</p>
+  <ul>
+    <li>号码要带国家码，不带会被当成本地号码，海外号全部失败</li>
+    <li>循环里加随机等待，固定间隔秒数是最明显的机器特征</li>
+    <li>发送前判断号码是否已在 iMessage 注册，未注册的号会走成短信，白扣费用</li>
+    <li>别用 <code>display dialog</code> 之类的弹窗，脚本会卡在那里等人点</li>
+  </ul>
+
+  <div class="box">
+    <p><strong>这条路的硬天花板：</strong>一台 Mac 上只能登录一个 Apple ID，一个 ID 的日发送量有明确上限，超了就会被限制。所以单机脚本的产能上限，等于一个账号的上限，跟你脚本写得多漂亮无关。</p>
+  </div>
+
+  <h2>方式二：多机脚本调度</h2>
+  <p>突破单机上限最直接的办法是加机器：每台 Mac 或黑苹果挂一个号，外面再套一层调度——一个中心节点把号码分片，分给各机器上的脚本执行，汇总回执。</p>
+  <p>问题出在运营侧。真实机器要采购、要供电、要散热、要处理硬盘坏和系统崩。机器上到几十台以后，你每天的精力会从「怎么发得更多」转成「哪台又掉线了」。这也是多数人从这条路转到虚拟机的直接原因。</p>
+
+  <h2>方式三：协议脚本</h2>
+  <p>不走「信息」应用的 GUI，直接实现苹果的推送协议，自己完成注册、鉴权、投递。好处是彻底摆脱单机限制，一台服务器能带成百上千个账号，速度快、无界面阻塞。</p>
+  <p>代价是这条路没有现成文档，协议会变，风控会升级。你今天跑通的版本，可能两周后大面积失败，需要持续维护。适合有长期技术投入能力的团队，不适合只想发一批名单的人。</p>
+
+  <h2>方式四：虚拟机集群 + 调度脚本</h2>
+  <p>把方式一的本机脚本，原样放进几十个 macOS 虚拟机里，每个虚拟机独立 Apple ID 与独立出口 IP，外面用调度脚本分片下发。等于用算力替代了采购硬件。</p>
+  <ul>
+    <li>单节点 4GB 内存起步，宿主用 NVMe 固态，瓶颈在磁盘 I/O 不在 CPU</li>
+    <li>一个节点一个固定住宅 IP，不要多节点共用一个出口</li>
+    <li>节点的时区、语言、DNS 要和 IP 归属地一致</li>
+    <li>扩产能靠加节点，不靠给单节点提速</li>
+  </ul>
+  <p>细节展开在 <a href="xeybuytalo.github.io/xuniji-qunfa.html">虚拟机 iMessage 群发怎么做</a> 这一页；账号从哪来见 <a href="xeybuytalo.github.io/apple-id.html">苹果 ID 批量注册与养号</a>。</p>
+
+  <h2>脚本跑起来以后最常见的问题</h2>
+
+  <h3>跑到一两百条突然全部失败</h3>
+  <p>先看失败形态。如果全部返回未送达，通常是这个 Apple ID 被限制了，不是脚本 bug；如果只是部分失败，检查是不是号码里有大量未注册 iMessage 的号。连续失败超过总发送量的两成，立刻停这个节点，换号再试。</p>
+
+  <h3>提示找不到 Messages 应用或权限被拒</h3>
+  <p>系统设置里的「隐私与安全性 → 自动化」要给运行脚本的程序授权。用命令行跑的话，授权对象是终端；打包成 app 的话，是那个 app 本身。授权后需要重启一次进程才生效。</p>
+
+  <h3>发送成功但对方收不到</h3>
+  <p>这种叫「已送达无回执」，多数是账号权重掉下来了，还硬发只会加速封号。正确做法是把这个节点撤出任务池，回养护池跑几天正常会话。</p>
+
+  <h3>脚本能不能在 Windows 上跑</h3>
+  <p>AppleScript 只能跑在 macOS 上。Windows 侧要么用虚拟机装 macOS，要么走协议方案自己实现客户端。这也是很多人最终选虚拟机的原因——Windows 主机 + macOS 虚拟机，是最省事的组合。</p>
+
+  <h2>常见问题</h2>
+
+  <h3>iMessage 群发脚本需要什么基础</h3>
+  <p>只需要会改文本里的号码和内容就能跑起来。但要稳定跑量，需要懂一点进程管理、日志排查和网络配置，因为失败几乎都发生在脚本之外。</p>
+
+  <h3>一段 AppleScript 一天能发多少条</h3>
+  <p>受限于单个 Apple ID，本机脚本日几百条量级就已经到边界。想上量必须加账号加节点，不能靠改脚本。</p>
+
+  <h3>网上卖的脚本能用吗</h3>
+  <p>部分能用，但多数是几年前的版本，苹果侧行为已经变了。更实际的做法是拿一份能跑的最小结构，自己在号码清洗、频率控制、失败重试三处补齐。</p>
+
+  <h3>怎么对接、有演示吗</h3>
+  <p>Telegram 联系 <a href="https://t.me/im6622" rel="nofollow">@im6622</a>，可安排远程实操演示。案例与更新在频道 <a href="https://t.me/iMessage_qunfaxt" rel="nofollow">@iMessage_qunfaxt</a>。认准唯一对接账号，其余同名均为仿冒。</p>
+
+  <footer>
+    © 2026 iMessage 群发系统 · 官方唯一对接：Telegram @im6622<br>
+    本站内容仅用于产品说明，请在遵守当地法律法规与平台规则的前提下使用。
+  </footer>
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type":"Question","name":"iMessage 群发脚本需要什么基础？","acceptedAnswer":{"@type":"Answer","text":"只需要会修改文本里的号码和内容即可运行。但要稳定跑量，还需要了解进程管理、日志排查和网络配置，因为绝大多数失败并不发生在脚本本身。"}},
+    {"@type":"Question","name":"一段 AppleScript 一天能发多少条 iMessage？","acceptedAnswer":{"@type":"Answer","text":"受限于单个 Apple ID 的发送上限，本机脚本日几百条量级已接近边界。提高产能需要增加账号与节点，无法通过优化脚本实现。"}},
+    {"@type":"Question","name":"iMessage 群发脚本能在 Windows 上运行吗？","acceptedAnswer":{"@type":"Answer","text":"AppleScript 只能运行在 macOS 上。Windows 侧要么在虚拟机中安装 macOS，要么采用协议方案自行实现客户端。Windows 主机加 macOS 虚拟机是最常见的组合。"}},
+    {"@type":"Question","name":"脚本跑到一两百条突然全部失败是什么原因？","acceptedAnswer":{"@type":"Answer","text":"若全部返回未送达，通常是该 Apple ID 被限制，而非脚本问题；若仅部分失败，检查号码中未注册 iMessage 的比例。连续失败超过总发送量两成时应立即停止该节点并更换账号。"}}
+  ]
+}
+</script>
+</body>
+</html>
